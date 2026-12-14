@@ -14,6 +14,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 
 import com.aver.camel.Application;
+import com.aver.camel.domain.Customer;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** Route logic test: no broker, no Docker, no file IO. */
 @CamelSpringBootTest
@@ -24,6 +27,8 @@ import com.aver.camel.Application;
 		"app.customer-topic=unit-test-topic"
 })
 class CustomerRoutesTest {
+
+	private final ObjectMapper mapper = new ObjectMapper();
 
 	@Autowired
 	CamelContext context;
@@ -59,32 +64,46 @@ class CustomerRoutesTest {
 		regular.assertIsSatisfied();
 	}
 
+	private static Customer customer(String id, String type) {
+		Customer c = new Customer();
+		c.setId(id);
+		c.setName("Customer " + id);
+		c.setType(type);
+		return c;
+	}
+
+	private String toJson(Object value) throws Exception {
+		return mapper.writeValueAsString(value);
+	}
+
 	@Test
 	void typePGoesToPreferred() throws Exception {
-		String json = "{\"id\":\"1\",\"name\":\"Ann\",\"type\":\"P\"}";
+		String json = toJson(customer("1", "P"));
 		preferred.expectedBodiesReceived(json);
 		send(json, 1, 0);
 	}
 
 	@Test
 	void typeRGoesToRegular() throws Exception {
-		String json = "{\"id\":\"2\",\"name\":\"Bob\",\"type\":\"R\"}";
+		String json = toJson(customer("2", "R"));
 		regular.expectedBodiesReceived(json);
 		send(json, 0, 1);
 	}
 
 	@Test
 	void missingTypeGoesToRegular() throws Exception {
-		send("{\"id\":\"3\",\"name\":\"Cy\"}", 0, 1);
+		send(toJson(customer("3", null)), 0, 1);
 	}
 
 	@Test
 	void nestedTypeGoesToRegular() throws Exception {
-		send("{\"id\":\"4\",\"name\":\"Di\",\"details\":{\"type\":\"P\"}}", 0, 1);
+		ObjectNode node = mapper.createObjectNode().put("id", "4");
+		node.putObject("details").put("type", "P");
+		send(toJson(node), 0, 1);
 	}
 
 	@Test
 	void lowercaseTypeGoesToRegular() throws Exception {
-		send("{\"id\":\"5\",\"type\":\"p\"}", 0, 1);
+		send(toJson(customer("5", "p")), 0, 1);
 	}
 }

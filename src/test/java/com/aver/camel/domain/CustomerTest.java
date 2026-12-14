@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 class CustomerTest {
 
@@ -57,7 +58,9 @@ class CustomerTest {
 
 	@Test
 	void deserializesHandWrittenJson() throws Exception {
-		String json = "{\"id\":\"5\",\"name\":\"Cy\",\"type\":\"P\",\"rebates\":[\"a\",\"b\"]}";
+		ObjectNode node = mapper.createObjectNode().put("id", "5").put("name", "Cy").put("type", "P");
+		node.putArray("rebates").add("a").add("b");
+		String json = mapper.writeValueAsString(node);
 		Customer c = mapper.readValue(json, Customer.class);
 		assertEquals("5", c.getId());
 		assertEquals(2, c.getRebates().size());

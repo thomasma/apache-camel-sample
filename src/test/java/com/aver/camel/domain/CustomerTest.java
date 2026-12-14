@@ -4,32 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.StringReader;
-import java.io.StringWriter;
-
 import org.junit.jupiter.api.Test;
 
-import jakarta.xml.bind.JAXBContext;
-import jakarta.xml.bind.Marshaller;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 class CustomerTest {
 
-	private final JAXBContext ctx = jaxb();
-
-	private static JAXBContext jaxb() {
-		try {
-			return JAXBContext.newInstance(Customer.class);
-		} catch (Exception e) {
-			throw new IllegalStateException(e);
-		}
-	}
-
-	private String marshal(Customer c) throws Exception {
-		Marshaller m = ctx.createMarshaller();
-		StringWriter w = new StringWriter();
-		m.marshal(c, w);
-		return w.toString();
-	}
+	private final ObjectMapper mapper = new ObjectMapper();
 
 	@Test
 	void roundTripPreservesAllFields() throws Exception {
@@ -43,7 +25,7 @@ class CustomerTest {
 		c.addRebate(new Rebate("10% off"));
 		c.addRebate(new Rebate("free shipping"));
 
-		Customer back = (Customer) ctx.createUnmarshaller().unmarshal(new StringReader(marshal(c)));
+		Customer back = mapper.readValue(mapper.writeValueAsString(c), Customer.class);
 
 		assertEquals("1", back.getId());
 		assertEquals("Ann", back.getName());
@@ -57,27 +39,26 @@ class CustomerTest {
 	}
 
 	@Test
-	void marshalsScalarsAsAttributesAndRebatesInWrapper() throws Exception {
+	void serializesScalarsAsFieldsAndRebatesAsStringArray() throws Exception {
 		Customer c = new Customer();
 		c.setId("7");
 		c.setName("Bob");
 		c.setType("R");
 		c.addRebate(new Rebate("coupon"));
 
-		String xml = marshal(c);
+		JsonNode json = mapper.readTree(mapper.writeValueAsString(c));
 
-		assertTrue(xml.contains("<customer "), xml);
-		assertTrue(xml.contains("id=\"7\""), xml);
-		assertTrue(xml.contains("name=\"Bob\""), xml);
-		assertTrue(xml.contains("type=\"R\""), xml);
-		assertTrue(xml.contains("<rebates><rebate>coupon</rebate></rebates>"), xml);
+		assertEquals("7", json.get("id").asText());
+		assertEquals("Bob", json.get("name").asText());
+		assertEquals("R", json.get("type").asText());
+		assertEquals("coupon", json.get("rebates").get(0).asText());
+		assertFalse(json.has("preferred"), "derived property must not be serialized");
 	}
 
 	@Test
-	void unmarshalsHandWrittenXml() throws Exception {
-		String xml = "<customer id=\"5\" name=\"Cy\" type=\"P\">"
-				+ "<rebates><rebate>a</rebate><rebate>b</rebate></rebates></customer>";
-		Customer c = (Customer) ctx.createUnmarshaller().unmarshal(new StringReader(xml));
+	void deserializesHandWrittenJson() throws Exception {
+		String json = "{\"id\":\"5\",\"name\":\"Cy\",\"type\":\"P\",\"rebates\":[\"a\",\"b\"]}";
+		Customer c = mapper.readValue(json, Customer.class);
 		assertEquals("5", c.getId());
 		assertEquals(2, c.getRebates().size());
 		assertTrue(c.isPreferred());

@@ -14,7 +14,7 @@
 	<artifactId>apache-camel-sample</artifactId>
 	<version>2.0.0-SNAPSHOT</version>
 	<name>apache-camel-sample</name>
-	<description>Camel route that sorts customer XML from an ActiveMQ topic into folders</description>
+	<description>Camel route that sorts customer JSON from an ActiveMQ topic into folders</description>
 
 	<properties>
 		<java.version>25</java.version>
@@ -52,7 +52,11 @@
 		</dependency>
 		<dependency>
 			<groupId>org.apache.camel.springboot</groupId>
-			<artifactId>camel-jaxb-starter</artifactId>
+			<artifactId>camel-jackson-starter</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.camel.springboot</groupId>
+			<artifactId>camel-jsonpath-starter</artifactId>
 		</dependency>
 
 		<dependency>

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer XML from an ActiveMQ topic and writes files to `preferred/` or `regular/` folders. See `README.md` for details.
+Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer JSON from an ActiveMQ topic and writes files to `preferred/` or `regular/` folders. See `README.md` for details.
 
 ## Commands
 
@@ -12,7 +12,7 @@ Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer XML from an A
 
 - `src/main/java/com/aver/camel/Application.java` is the entry point.
 - `.../route/CustomerRoutes.java` is the only route (`@Component` `RouteBuilder`).
-- `.../domain/` holds the JAXB classes `Customer` and `Rebate`.
+- `.../domain/` holds the Jackson model classes `Customer` and `Rebate`.
 - `src/main/resources/application.properties` holds config.
 - Tests mirror the main packages under `src/test/java/com/aver/camel/`. The integration test is `route/CustomerRoutesIT.java`.
 
@@ -20,14 +20,14 @@ Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer XML from an A
 
 - Configuration comes from `application.properties` (`app.*`; the broker comes from `app.broker.*` via `BrokerConfig`, because `camel.component.activemq.broker-url` alone leaves the connection factory on `vm://localhost`), with `APP_*` env var overrides. Reference values in routes with `{{property}}` placeholders.
 - Never hard-code paths, broker URLs or topic names. Tests override `app.output-dir` (use a temp dir) and the broker URL (the container's).
-- Use `jakarta.xml.bind.*`, not `javax.xml.bind.*`.
+- Messages are JSON. Use Jackson annotations (`com.fasterxml.jackson.annotation`); the domain classes have no XML/JAXB annotations.
 - Keep Camel and Spring Boot versions managed through the POM (`camel-spring-boot-bom`, the Boot parent). Do not pin individual Camel artifact versions, except `camel-test-spring-junit5`, which is already pinned.
 - Name new unit tests `*Test` and integration tests `*IT`. The suffix decides which plugin runs them.
 
 ## Gotchas
 
 - Docker is required for `*IT`. Without it `mvn verify` fails. `mvn test` still works.
-- XPath matches the `type` attribute: `/customer[@type='P']`. The 2013 version used `[type='P']`, which matches a child element and always fell through to `regular`. Do not revert it.
+- Routing uses the JSONPath `$[?(@.type == 'P')]` on the top-level `type` field. The 2013 XPath `[type='P']` never matched, so everything fell through to `regular`. Keep the match on the exact top-level field.
 - JMS topics are not durable by default. A message published before the route is subscribed is lost, so tests must wait for the route to start before sending.
 - `data/` and a stray `Users/` directory are Camel file output and are git-ignored. Do not commit them.
-- Do not reintroduce the removed legacy files (`camel-server.xml`, `RunSample`, XStream annotations).
+- Do not reintroduce the removed legacy files (`camel-server.xml`, `RunSample`, XStream/JAXB annotations).

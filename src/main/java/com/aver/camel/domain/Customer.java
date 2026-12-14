@@ -3,35 +3,20 @@ package com.aver.camel.domain;
 import java.util.ArrayList;
 import java.util.List;
 
-import jakarta.xml.bind.annotation.XmlAccessType;
-import jakarta.xml.bind.annotation.XmlAccessorType;
-import jakarta.xml.bind.annotation.XmlAttribute;
-import jakarta.xml.bind.annotation.XmlElement;
-import jakarta.xml.bind.annotation.XmlElementWrapper;
-import jakarta.xml.bind.annotation.XmlRootElement;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
-/** A customer message, e.g. {@code <customer id="1" name="Ann" type="P"/>}. */
-@XmlRootElement(name = "customer")
-@XmlAccessorType(XmlAccessType.FIELD)
+/** A customer message, e.g. {@code {"id":"1","name":"Ann","type":"P"}}. */
 public class Customer {
 	/** Customer type marking a preferred customer. */
 	public static final String TYPE_PREFERRED = "P";
 
-	@XmlAttribute
 	private String id;
-	@XmlAttribute
 	private String name;
-	@XmlAttribute
 	private String streetAddress;
-	@XmlAttribute
 	private String city;
-	@XmlAttribute
 	private String state;
-	@XmlAttribute
 	private String type;
 
-	@XmlElementWrapper(name = "rebates")
-	@XmlElement(name = "rebate")
 	private List<Rebate> rebates = new ArrayList<>();
 
 	public String getId() { return id; }
@@ -54,6 +39,7 @@ public class Customer {
 		}
 	}
 
+	@JsonIgnore
 	public boolean isPreferred() {
 		return TYPE_PREFERRED.equals(type);
 	}

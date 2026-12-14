@@ -51,40 +51,40 @@ class CustomerRoutesTest {
 		regular.reset();
 	}
 
-	private void send(String xml, int expectedPreferred, int expectedRegular) throws Exception {
+	private void send(String json, int expectedPreferred, int expectedRegular) throws Exception {
 		preferred.expectedMessageCount(expectedPreferred);
 		regular.expectedMessageCount(expectedRegular);
-		template.sendBody("direct:start", xml);
+		template.sendBody("direct:start", json);
 		preferred.assertIsSatisfied();
 		regular.assertIsSatisfied();
 	}
 
 	@Test
 	void typePGoesToPreferred() throws Exception {
-		String xml = "<customer id=\"1\" name=\"Ann\" type=\"P\"/>";
-		preferred.expectedBodiesReceived(xml);
-		send(xml, 1, 0);
+		String json = "{\"id\":\"1\",\"name\":\"Ann\",\"type\":\"P\"}";
+		preferred.expectedBodiesReceived(json);
+		send(json, 1, 0);
 	}
 
 	@Test
 	void typeRGoesToRegular() throws Exception {
-		String xml = "<customer id=\"2\" name=\"Bob\" type=\"R\"/>";
-		regular.expectedBodiesReceived(xml);
-		send(xml, 0, 1);
+		String json = "{\"id\":\"2\",\"name\":\"Bob\",\"type\":\"R\"}";
+		regular.expectedBodiesReceived(json);
+		send(json, 0, 1);
 	}
 
 	@Test
 	void missingTypeGoesToRegular() throws Exception {
-		send("<customer id=\"3\" name=\"Cy\"/>", 0, 1);
+		send("{\"id\":\"3\",\"name\":\"Cy\"}", 0, 1);
 	}
 
 	@Test
-	void typeAsElementGoesToRegular() throws Exception {
-		send("<customer id=\"4\" name=\"Di\"><type>P</type></customer>", 0, 1);
+	void nestedTypeGoesToRegular() throws Exception {
+		send("{\"id\":\"4\",\"name\":\"Di\",\"details\":{\"type\":\"P\"}}", 0, 1);
 	}
 
 	@Test
 	void lowercaseTypeGoesToRegular() throws Exception {
-		send("<customer id=\"5\" type=\"p\"/>", 0, 1);
+		send("{\"id\":\"5\",\"type\":\"p\"}", 0, 1);
 	}
 }

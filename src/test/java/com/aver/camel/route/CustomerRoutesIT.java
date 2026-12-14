@@ -58,28 +58,28 @@ class CustomerRoutesIT {
 
 	@Test
 	void preferredCustomerIsWrittenToPreferredFolder() throws IOException {
-		String xml = "<customer id=\"1\" name=\"Ann\" type=\"P\"/>";
-		publishUntilFileAppears(xml, OUTPUT_DIR.resolve("preferred"));
-		assertThat(contentsIn(OUTPUT_DIR.resolve("regular"))).doesNotContain(xml);
+		String json = "{\"id\":\"1\",\"name\":\"Ann\",\"type\":\"P\"}";
+		publishUntilFileAppears(json, OUTPUT_DIR.resolve("preferred"));
+		assertThat(contentsIn(OUTPUT_DIR.resolve("regular"))).doesNotContain(json);
 	}
 
 	@Test
 	void regularCustomerIsWrittenToRegularFolder() throws IOException {
-		String xml = "<customer id=\"2\" name=\"Bob\" type=\"R\"/>";
-		publishUntilFileAppears(xml, OUTPUT_DIR.resolve("regular"));
-		assertThat(contentsIn(OUTPUT_DIR.resolve("preferred"))).doesNotContain(xml);
+		String json = "{\"id\":\"2\",\"name\":\"Bob\",\"type\":\"R\"}";
+		publishUntilFileAppears(json, OUTPUT_DIR.resolve("regular"));
+		assertThat(contentsIn(OUTPUT_DIR.resolve("preferred"))).doesNotContain(json);
 	}
 
 	/**
 	 * Topic subscriptions are non-durable, so a message sent before the consumer has
 	 * subscribed is lost. Re-send until a file shows up in the expected folder.
 	 */
-	private void publishUntilFileAppears(String xml, Path folder) {
+	private void publishUntilFileAppears(String json, Path folder) {
 		await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(500)).untilAsserted(() -> {
-			if (!contentsIn(folder).contains(xml)) {
-				producer.sendBody("activemq:topic:customer", xml);
+			if (!contentsIn(folder).contains(json)) {
+				producer.sendBody("activemq:topic:customer", json);
 			}
-			assertThat(contentsIn(folder)).contains(xml);
+			assertThat(contentsIn(folder)).contains(json);
 		});
 	}
 

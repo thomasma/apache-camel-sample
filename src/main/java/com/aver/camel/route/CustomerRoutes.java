@@ -4,8 +4,8 @@ import org.apache.camel.builder.RouteBuilder;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumes customer XML from a JMS topic and writes it to the {@code preferred}
- * or {@code regular} folder depending on the customer's {@code type} attribute.
+ * Consumes customer JSON from a JMS topic and writes it to the {@code preferred}
+ * or {@code regular} folder depending on the customer's {@code type} field.
  * All endpoints are configurable so tests can point the route elsewhere.
  */
 @Component
@@ -16,7 +16,7 @@ public class CustomerRoutes extends RouteBuilder {
 	public void configure() {
 		from("activemq:topic:{{app.customer-topic}}").routeId(ROUTE_ID)
 			.choice()
-				.when(xpath("/customer[@type='P']"))
+				.when(jsonpath("$[?(@.type == 'P')]"))
 					.to("file:{{app.output-dir}}/preferred")
 				.otherwise()
 					.to("file:{{app.output-dir}}/regular")

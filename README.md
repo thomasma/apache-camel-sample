@@ -1,13 +1,13 @@
 # apache-camel-sample
 
-A small Apache Camel route on Spring Boot. It listens on an ActiveMQ topic for customer XML messages and writes each one to a file folder. Preferred customers (`type="P"`) go to `preferred/`. All others go to `regular/`.
+A small Apache Camel route on Spring Boot. It listens on an ActiveMQ topic for customer JSON messages and writes each one to a file folder. Preferred customers (`type="P"`) go to `preferred/`. All others go to `regular/`.
 
 ```
 ActiveMQ topic "customer" --> content-based router --> <output-dir>/preferred/<file>
                                                    \-> <output-dir>/regular/<file>
 ```
 
-Stack: Java 25, Spring Boot 4.2.0, Camel 4.24.0 (camel-spring-boot, camel-activemq, camel-jaxb).
+Stack: Java 25, Spring Boot 4.2.0, Camel 4.24.0 (camel-spring-boot, camel-activemq, camel-jackson, camel-jsonpath).
 
 ## Prerequisites
 
@@ -47,21 +47,25 @@ Example: `APP_OUTPUT_DIR=/tmp/out mvn spring-boot:run`
 
 ## Sample message
 
-```xml
-<customer id="1" name="Ann Lee" streetAddress="1 Main St" city="Boston" state="MA" type="P">
-  <rebates>
-    <rebate>10% off next order</rebate>
-  </rebates>
-</customer>
+```json
+{
+  "id": "1",
+  "name": "Ann Lee",
+  "streetAddress": "1 Main St",
+  "city": "Boston",
+  "state": "MA",
+  "type": "P",
+  "rebates": ["10% off next order"]
+}
 ```
 
 To publish one:
 
 1. Keep the app running. Topic messages are not retained for subscribers that are not connected.
 2. Open the ActiveMQ console at http://localhost:8161/admin (default login `admin` / `admin`).
-3. Go to Topics, choose `customer` (or create it), then use "Send To" and paste the XML as the message body.
+3. Go to Topics, choose `customer` (or create it), then use "Send To" and paste the JSON as the message body.
 
-A message with `type="P"` is written to `data/cameloutput/preferred/`. Any other message is written to `data/cameloutput/regular/`.
+A message whose top-level `type` is `"P"` is written to `data/cameloutput/preferred/`. Any other message is written to `data/cameloutput/regular/`.
 
 ## Tests
 
@@ -78,7 +82,7 @@ The integration tests (`CustomerRoutesIT`) start an ActiveMQ container with Test
 pom.xml
 src/main/java/com/aver/camel/Application.java          Spring Boot entry point
 src/main/java/com/aver/camel/route/CustomerRoutes.java the Camel route
-src/main/java/com/aver/camel/domain/                    Customer, Rebate (JAXB model)
+src/main/java/com/aver/camel/domain/                    Customer, Rebate (Jackson model)
 src/main/resources/application.properties              configuration
 src/test/java/com/aver/camel/                           unit tests and route/CustomerRoutesIT.java
 ```
@@ -89,11 +93,11 @@ The original used Camel 2.11, Spring 3.2, Java 7, Spring XML config (`camel-serv
 
 - Spring Boot 4.2.0 and Camel 4.24.0 on Java 25, with the Spring XML replaced by annotations and `application.properties`.
 - Configurable broker URL, credentials, topic and output directory, with no hard-coded paths.
-- JAXB moved from `javax.xml.bind` to `jakarta.xml.bind`.
+- Messages moved from XML (JAXB) to JSON (Jackson); routing uses JSONPath instead of XPath.
 - The XStream annotations and the Spring `@Component` on the domain classes were removed.
 - The `jms:` endpoint prefix became `activemq:`.
 - Added unit tests and Testcontainers-based integration tests.
 
-### XPath bug fix
+### Routing bug fix
 
-The old route used `/customer[type='P']`. That looks for a child element named `type`, but `type` is an XML attribute. It never matched, so every message went to `regular`. The route now uses `/customer[@type='P']`, so preferred customers are routed correctly.
+The old route used the XPath `/customer[type='P']`. That looks for a child element named `type`, but `type` was an XML attribute, so it never matched and every message went to `regular`. With the move to JSON the route uses the JSONPath `$[?(@.type == 'P')]`, which matches the top-level `type` field. A `type` nested inside another object does not match.

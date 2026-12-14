@@ -1,27 +1,20 @@
 package com.aver.camel.domain;
 
-import jakarta.xml.bind.annotation.XmlAccessType;
-import jakarta.xml.bind.annotation.XmlAccessorType;
-import jakarta.xml.bind.annotation.XmlValue;
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
 
-@XmlAccessorType(XmlAccessType.FIELD)
+/** A rebate, serialized as a plain JSON string, e.g. {@code "10% off"}. */
 public class Rebate {
-	@XmlValue
-	private String description;
+	private final String description;
 
-	public Rebate() {
-	}
-
+	@JsonCreator
 	public Rebate(String description) {
 		this.description = description;
 	}
 
+	@JsonValue
 	public String getDescription() {
 		return description;
-	}
-
-	public void setDescription(String description) {
-		this.description = description;
 	}
 
 	@Override

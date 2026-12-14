@@ -7,7 +7,7 @@ Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer JSON from an 
 - `mvn test` runs unit tests (`*Test.java`, Surefire). No Docker needed.
 - `mvn verify` runs unit tests, then integration tests (`*IT.java`, Failsafe). **Docker must be running**, because the ITs start an Artemis container via `camel-test-infra-artemis` and Testcontainers.
 - `mvn spring-boot:run` runs the app. With Docker running it starts an Artemis broker from `compose.yaml` and uses its connection details, so no broker settings are needed. To use your own broker set `APP_DOCKER_COMPOSE=false` plus `APP_BROKER_URL`, `APP_BROKER_USER` and `APP_BROKER_PASSWORD`.
-- `mvn -DskipTests package` then `docker build -t apache-camel-sample .` builds the image.
+- `mvn -DskipTests package` then `docker build -t apache-camel-sample .` builds the image. The image needs `curl` for its `HEALTHCHECK` (the base image has neither `curl` nor `wget`), and the Dockerfile matches any jar version, so keep both when editing it.
 
 ## Layout
 

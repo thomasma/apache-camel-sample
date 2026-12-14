@@ -149,6 +149,8 @@ docker run --rm -p 8081:8081 -v camel-data:/data \
 
 The image runs as a non-root user, writes output to the `/data` volume, and starts with the `prod` profile: JSON (ECS) logs, and no Docker Compose support. The JVM uses compact object headers and native access is enabled for Netty.
 
+The image has a `HEALTHCHECK` that calls `/actuator/health` on the management port (`APP_MANAGEMENT_PORT`, default 8081), so `docker ps` shows `healthy` once the app and broker connection are up and `unhealthy` if the broker is unreachable. The Dockerfile copies `target/apache-camel-sample-*.jar`, so it works for any version, not just snapshots. It installs `curl` for the check.
+
 ## Production notes
 
 - Set `SPRING_PROFILES_ACTIVE=prod` outside Docker for JSON logs and to turn off Compose support.

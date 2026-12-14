@@ -36,7 +36,7 @@ cd apache-camel-sample
 mvn verify
 ```
 
-The first run downloads dependencies and the Artemis test image (`quay.io/artemiscloud/activemq-artemis-broker`), so it takes a few minutes. When it works you see `Tests run: 12` (unit) and `Tests run: 6` (integration), each with `Failures: 0, Errors: 0`, followed by `BUILD SUCCESS`.
+The first run downloads dependencies and the Artemis test image (`quay.io/artemiscloud/activemq-artemis-broker`), so it takes a few minutes. When it works you see `Tests run: 15` (unit) and `Tests run: 6` (integration), each with `Failures: 0, Errors: 0`, followed by `BUILD SUCCESS`.
 
 ### 3. Run the app
 
@@ -127,7 +127,7 @@ The integration tests (`CustomerRoutesIT`) start a real Artemis broker with the 
 pom.xml
 src/main/java/com/aver/camel/Application.java          Spring Boot entry point
 src/main/java/com/aver/camel/route/CustomerRoutes.java the Camel route
-src/main/java/com/aver/camel/domain/                    Customer, Rebate (Jackson model)
+src/main/java/com/aver/camel/domain/                    Customer, Rebate (Jackson-annotated records)
 src/main/resources/application.properties              configuration (broker, queues, output dir)
 src/test/java/com/aver/camel/                           unit tests and route/CustomerRoutesIT.java
 ```
@@ -138,7 +138,7 @@ The original used Camel 2.11, Spring 3.2, Java 7, Spring XML config (`camel-serv
 
 - Spring Boot 4.2.0 and Camel 4.24.0 on Java 25, with the Spring XML replaced by annotations and `application.properties`.
 - Configurable broker, credentials, queue names and output directory, with no hard-coded paths.
-- Messages moved from XML (JAXB) to JSON (Jackson). The route unmarshals each message into `Customer`, and routes on the object with `simple("${body.preferred}")`.
+- Messages moved from XML (JAXB) to JSON (Jackson), and `Customer` and `Rebate` are immutable Java records. The route unmarshals each message into `Customer`, and routes on the object with `simple("${body.preferred}")`.
 - A durable queue replaced the non-durable topic, so messages are not lost while the app is down.
 - Error handling: bad messages go straight to a dead-letter queue, and transient failures are retried before they are dead-lettered.
 - Output files are named `<id>.json` instead of the JMS message id.

@@ -15,6 +15,7 @@ import org.springframework.test.context.TestPropertySource;
 
 import com.aver.camel.Application;
 import com.aver.camel.domain.Customer;
+import com.aver.camel.domain.Customers;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -63,11 +64,7 @@ class CustomerRoutesTest {
 	}
 
 	private static Customer customer(String id, String type) {
-		Customer c = new Customer();
-		c.setId(id);
-		c.setName("Customer " + id);
-		c.setType(type);
-		return c;
+		return Customers.of(id, "Customer " + id, type);
 	}
 
 	private String toJson(Object value) throws Exception {

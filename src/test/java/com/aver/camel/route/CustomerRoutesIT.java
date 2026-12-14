@@ -22,7 +22,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import com.aver.camel.domain.Customer;
+import com.aver.camel.domain.Customers;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.jms.ConnectionFactory;
@@ -134,11 +134,7 @@ class CustomerRoutesIT {
 	}
 
 	private static String toJson(String id, String name, String type) throws Exception {
-		Customer customer = new Customer();
-		customer.setId(id);
-		customer.setName(name);
-		customer.setType(type);
-		return MAPPER.writeValueAsString(customer);
+		return MAPPER.writeValueAsString(Customers.of(id, name, type));
 	}
 
 	private static Path createTempDir() {

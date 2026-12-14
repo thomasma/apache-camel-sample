@@ -4,17 +4,10 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /** A rebate, serialized as a plain JSON string, e.g. {@code "10% off"}. */
-public class Rebate {
-	private final String description;
+public record Rebate(@JsonValue String description) {
 
-	@JsonCreator
-	public Rebate(String description) {
-		this.description = description;
-	}
-
-	@JsonValue
-	public String getDescription() {
-		return description;
+	@JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+	public Rebate {
 	}
 
 	@Override

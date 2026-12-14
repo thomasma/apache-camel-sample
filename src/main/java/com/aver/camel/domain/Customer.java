@@ -1,55 +1,37 @@
 package com.aver.camel.domain;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
-/** A customer message, e.g. {@code {"id":"1","name":"Ann","type":"P"}}. */
+/**
+ * A customer message, e.g. {@code {"id":"1","name":"Ann","type":"P"}}.
+ * Unknown JSON fields are ignored, and a missing or null {@code rebates} becomes empty.
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class Customer {
+public record Customer(
+		String id,
+		String name,
+		String streetAddress,
+		String city,
+		String state,
+		String type,
+		List<Rebate> rebates) {
+
 	/** Customer type marking a preferred customer. */
 	public static final String TYPE_PREFERRED = "P";
 
-	private String id;
-	private String name;
-	private String streetAddress;
-	private String city;
-	private String state;
-	private String type;
-
-	private List<Rebate> rebates = new ArrayList<>();
-
-	public String getId() { return id; }
-	public void setId(String id) { this.id = id; }
-	public String getName() { return name; }
-	public void setName(String name) { this.name = name; }
-	public String getStreetAddress() { return streetAddress; }
-	public void setStreetAddress(String streetAddress) { this.streetAddress = streetAddress; }
-	public String getCity() { return city; }
-	public void setCity(String city) { this.city = city; }
-	public String getState() { return state; }
-	public void setState(String state) { this.state = state; }
-	public String getType() { return type; }
-	public void setType(String type) { this.type = type; }
-	public List<Rebate> getRebates() { return rebates; }
-
-	public void addRebate(Rebate rebate) {
-		if (rebate != null) {
-			rebates.add(rebate);
-		}
+	/** Makes {@code rebates} non-null, unmodifiable, and free of null entries. */
+	public Customer {
+		rebates = rebates == null ? List.of() : rebates.stream().filter(Objects::nonNull).toList();
 	}
 
 	@JsonIgnore
 	public boolean isPreferred() {
 		return TYPE_PREFERRED.equals(type);
-	}
-
-	@Override
-	public String toString() {
-		return "Customer[id=" + id + ", name=" + name + ", type=" + type + ", rebates=" + rebates + "]";
 	}
 }

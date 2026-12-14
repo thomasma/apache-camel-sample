@@ -12,7 +12,7 @@ Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer JSON from an 
 
 - `src/main/java/com/aver/camel/Application.java` is the entry point.
 - `.../route/CustomerRoutes.java` is the only route (`@Component` `RouteBuilder`), with its error handling.
-- `.../domain/` holds the Jackson model classes `Customer` and `Rebate`.
+- `.../domain/` holds the immutable record types `Customer` and `Rebate` (Jackson-annotated). Tests build them with `src/test/.../domain/Customers`.
 - `src/main/resources/application.properties` holds config.
 - Tests mirror the main packages under `src/test/java/com/aver/camel/`. The integration test is `route/CustomerRoutesIT.java`.
 
@@ -21,6 +21,7 @@ Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer JSON from an 
 - Configuration comes from `application.properties`, with `APP_*` env var overrides. Reference values in routes with `{{property}}` placeholders. Where a Camel builder needs a typed value (redelivery count, delay, dead-letter endpoint) inject it with `@Value`.
 - The broker is configured with `spring.artemis.*`. Spring Boot builds a pooled connection factory (`pooled-jms`) and Camel's `jms` component picks it up. Do not add a hand-written `ConnectionFactory` bean.
 - Never hard-code paths, broker URLs or queue names. Tests override `app.output-dir` (use a temp dir) and the broker URL (the container's).
+- Domain types are records. `Customer` normalizes `rebates` in its compact constructor (null becomes empty, null entries dropped, list made unmodifiable). To "change" one, build a new instance.
 - Messages are JSON. Use Jackson annotations (`com.fasterxml.jackson.annotation`); the domain classes have no XML/JAXB annotations.
 - Keep Camel and Spring Boot versions managed through the POM (`camel-spring-boot-bom`, the Boot parent). Do not pin individual Camel artifact versions, except `camel-test-spring-junit5` and `camel-test-infra-artemis`, which are not in the Spring Boot BOM and are pinned to `${camel.version}`.
 - Name new unit tests `*Test` and integration tests `*IT`. The suffix decides which plugin runs them.

@@ -2,7 +2,12 @@ package com.aver.camel.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -16,36 +21,22 @@ class CustomerTest {
 
 	@Test
 	void roundTripPreservesAllFields() throws Exception {
-		Customer c = new Customer();
-		c.setId("1");
-		c.setName("Ann");
-		c.setStreetAddress("1 Main St");
-		c.setCity("Springfield");
-		c.setState("IL");
-		c.setType("P");
-		c.addRebate(new Rebate("10% off"));
-		c.addRebate(new Rebate("free shipping"));
+		Customer c = new Customer("1", "Ann", "1 Main St", "Springfield", "IL", "P",
+				List.of(new Rebate("10% off"), new Rebate("free shipping")));
 
 		Customer back = mapper.readValue(mapper.writeValueAsString(c), Customer.class);
 
-		assertEquals("1", back.getId());
-		assertEquals("Ann", back.getName());
-		assertEquals("1 Main St", back.getStreetAddress());
-		assertEquals("Springfield", back.getCity());
-		assertEquals("IL", back.getState());
-		assertEquals("P", back.getType());
-		assertEquals(2, back.getRebates().size());
-		assertEquals("10% off", back.getRebates().get(0).getDescription());
-		assertEquals("free shipping", back.getRebates().get(1).getDescription());
+		assertEquals(c, back);
+		assertEquals("1 Main St", back.streetAddress());
+		assertEquals("Springfield", back.city());
+		assertEquals("IL", back.state());
+		assertEquals("10% off", back.rebates().get(0).description());
+		assertEquals("free shipping", back.rebates().get(1).description());
 	}
 
 	@Test
 	void serializesScalarsAsFieldsAndRebatesAsStringArray() throws Exception {
-		Customer c = new Customer();
-		c.setId("7");
-		c.setName("Bob");
-		c.setType("R");
-		c.addRebate(new Rebate("coupon"));
+		Customer c = Customers.withRebates("7", "Bob", "R", new Rebate("coupon"));
 
 		JsonNode json = mapper.readTree(mapper.writeValueAsString(c));
 
@@ -54,38 +45,62 @@ class CustomerTest {
 		assertEquals("R", json.get("type").asText());
 		assertEquals("coupon", json.get("rebates").get(0).asText());
 		assertFalse(json.has("preferred"), "derived property must not be serialized");
+		assertFalse(json.has("city"), "null fields must be omitted");
 	}
 
 	@Test
 	void deserializesHandWrittenJson() throws Exception {
 		ObjectNode node = mapper.createObjectNode().put("id", "5").put("name", "Cy").put("type", "P");
 		node.putArray("rebates").add("a").add("b");
-		String json = mapper.writeValueAsString(node);
-		Customer c = mapper.readValue(json, Customer.class);
-		assertEquals("5", c.getId());
-		assertEquals(2, c.getRebates().size());
+
+		Customer c = mapper.readValue(mapper.writeValueAsString(node), Customer.class);
+
+		assertEquals("5", c.id());
+		assertEquals(List.of(new Rebate("a"), new Rebate("b")), c.rebates());
 		assertTrue(c.isPreferred());
+	}
+
+	@Test
+	void ignoresUnknownFields() throws Exception {
+		ObjectNode node = mapper.createObjectNode().put("id", "6").put("surprise", "x");
+
+		Customer c = mapper.readValue(mapper.writeValueAsString(node), Customer.class);
+
+		assertEquals("6", c.id());
+	}
+
+	@Test
+	void missingRebatesBecomeEmptyList() throws Exception {
+		Customer c = mapper.readValue("{\"id\":\"8\"}", Customer.class);
+
+		assertTrue(c.rebates().isEmpty());
 	}
 
 	@Test
 	void isPreferredOnlyForTypeP() {
-		Customer c = new Customer();
-		assertFalse(c.isPreferred());
-		c.setType("R");
-		assertFalse(c.isPreferred());
-		c.setType("p");
-		assertFalse(c.isPreferred());
-		c.setType("P");
-		assertTrue(c.isPreferred());
+		assertFalse(Customers.of("1", "A", null).isPreferred());
+		assertFalse(Customers.of("1", "A", "R").isPreferred());
+		assertFalse(Customers.of("1", "A", "p").isPreferred());
+		assertTrue(Customers.of("1", "A", "P").isPreferred());
 	}
 
 	@Test
-	void addRebateIgnoresNull() {
-		Customer c = new Customer();
-		c.addRebate(null);
-		assertTrue(c.getRebates().isEmpty());
-		c.addRebate(new Rebate("x"));
-		c.addRebate(null);
-		assertEquals(1, c.getRebates().size());
+	void constructorDropsNullRebatesAndNullList() {
+		Customer withNulls = new Customer("1", "A", null, null, null, "P",
+				Arrays.asList(null, new Rebate("x"), null));
+		assertEquals(List.of(new Rebate("x")), withNulls.rebates());
+
+		assertTrue(new Customer("1", "A", null, null, null, "P", null).rebates().isEmpty());
+	}
+
+	@Test
+	void rebatesAreImmutable() {
+		List<Rebate> source = new ArrayList<>(List.of(new Rebate("x")));
+		Customer c = new Customer("1", "A", null, null, null, "P", source);
+
+		source.add(new Rebate("y"));
+
+		assertEquals(1, c.rebates().size(), "later changes to the source list must not leak in");
+		assertThrows(UnsupportedOperationException.class, () -> c.rebates().add(new Rebate("z")));
 	}
 }

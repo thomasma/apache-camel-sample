@@ -1,0 +1,8 @@
+# Local development broker. Spring Boot starts it for `mvn spring-boot:run`
+# (spring-boot-docker-compose) and reads the connection details from it.
+services:
+  artemis:
+    image: apache/activemq-artemis:latest
+    ports:
+      - "61616:61616"   # core protocol, used by the app
+      - "8161:8161"     # web console, login artemis / artemis

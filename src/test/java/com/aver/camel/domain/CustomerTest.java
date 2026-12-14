@@ -10,14 +10,21 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+
 class CustomerTest {
 
 	private final ObjectMapper mapper = new ObjectMapper();
+
+	private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
 	@Test
 	void roundTripPreservesAllFields() throws Exception {
@@ -102,5 +109,25 @@ class CustomerTest {
 
 		assertEquals(1, c.rebates().size(), "later changes to the source list must not leak in");
 		assertThrows(UnsupportedOperationException.class, () -> c.rebates().add(new Rebate("z")));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "1", "abc", "A_b-9" })
+	void validIdPassesValidation(String id) {
+		assertTrue(validator.validate(Customers.of(id, "A", "P")).isEmpty());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", " ", "a/b", "../x", "a b", "x.json" })
+	void unsafeIdFailsValidation(String id) {
+		var violations = validator.validate(Customers.of(id, "A", "P"));
+
+		assertFalse(violations.isEmpty());
+		assertTrue(violations.stream().allMatch(v -> v.getPropertyPath().toString().equals("id")));
+	}
+
+	@Test
+	void missingIdFailsValidation() {
+		assertFalse(validator.validate(Customers.of(null, "A", "P")).isEmpty());
 	}
 }

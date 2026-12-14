@@ -24,7 +24,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 @UseAdviceWith
 @TestPropertySource(properties = {
 		"app.output-dir=target/unit-test-output",
-		"app.customer-topic=unit-test-topic"
+		"app.customer-queue=unit-test-queue",
+		"app.dead-letter-endpoint=mock:dlq",
+		"app.redelivery-delay-ms=1"
 })
 class CustomerRoutesTest {
 
@@ -42,6 +44,9 @@ class CustomerRoutesTest {
 	@EndpointInject("mock:regular")
 	MockEndpoint regular;
 
+	@EndpointInject("mock:dlq")
+	MockEndpoint deadLetter;
+
 	@BeforeEach
 	void setUp() throws Exception {
 		if (!context.isStarted()) {
@@ -54,14 +59,7 @@ class CustomerRoutesTest {
 		}
 		preferred.reset();
 		regular.reset();
-	}
-
-	private void send(String json, int expectedPreferred, int expectedRegular) throws Exception {
-		preferred.expectedMessageCount(expectedPreferred);
-		regular.expectedMessageCount(expectedRegular);
-		template.sendBody("direct:start", json);
-		preferred.assertIsSatisfied();
-		regular.assertIsSatisfied();
+		deadLetter.reset();
 	}
 
 	private static Customer customer(String id, String type) {
@@ -76,34 +74,61 @@ class CustomerRoutesTest {
 		return mapper.writeValueAsString(value);
 	}
 
-	@Test
-	void typePGoesToPreferred() throws Exception {
-		String json = toJson(customer("1", "P"));
-		preferred.expectedBodiesReceived(json);
-		send(json, 1, 0);
+	private void send(String json, int expectedPreferred, int expectedRegular, int expectedDeadLetter)
+			throws Exception {
+		preferred.expectedMessageCount(expectedPreferred);
+		regular.expectedMessageCount(expectedRegular);
+		deadLetter.expectedMessageCount(expectedDeadLetter);
+		template.sendBody("direct:start", json);
+		preferred.assertIsSatisfied();
+		regular.assertIsSatisfied();
+		deadLetter.assertIsSatisfied();
 	}
 
 	@Test
-	void typeRGoesToRegular() throws Exception {
+	void typePGoesToPreferredNamedAfterId() throws Exception {
+		String json = toJson(customer("1", "P"));
+		preferred.expectedBodiesReceived(json);
+		preferred.expectedHeaderReceived("CamelFileName", "1.json");
+		send(json, 1, 0, 0);
+	}
+
+	@Test
+	void typeRGoesToRegularNamedAfterId() throws Exception {
 		String json = toJson(customer("2", "R"));
 		regular.expectedBodiesReceived(json);
-		send(json, 0, 1);
+		regular.expectedHeaderReceived("CamelFileName", "2.json");
+		send(json, 0, 1, 0);
 	}
 
 	@Test
 	void missingTypeGoesToRegular() throws Exception {
-		send(toJson(customer("3", null)), 0, 1);
+		send(toJson(customer("3", null)), 0, 1, 0);
 	}
 
 	@Test
-	void nestedTypeGoesToRegular() throws Exception {
+	void nestedTypeIsIgnoredAndGoesToRegular() throws Exception {
 		ObjectNode node = mapper.createObjectNode().put("id", "4");
 		node.putObject("details").put("type", "P");
-		send(toJson(node), 0, 1);
+		send(toJson(node), 0, 1, 0);
 	}
 
 	@Test
 	void lowercaseTypeGoesToRegular() throws Exception {
-		send(toJson(customer("5", "p")), 0, 1);
+		send(toJson(customer("5", "p")), 0, 1, 0);
+	}
+
+	@Test
+	void malformedJsonIsDeadLettered() throws Exception {
+		String bad = "{not json";
+		deadLetter.expectedBodiesReceived(bad);
+		send(bad, 0, 0, 1);
+	}
+
+	@Test
+	void customerWithoutIdIsDeadLettered() throws Exception {
+		String json = toJson(customer(null, "P"));
+		deadLetter.expectedBodiesReceived(json);
+		send(json, 0, 0, 1);
 	}
 }

@@ -3,48 +3,53 @@ package com.aver.camel.route;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.stream.Stream;
 
 import org.apache.camel.CamelContext;
+import org.apache.camel.ConsumerTemplate;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.ServiceStatus;
-import com.aver.camel.domain.Customer;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.camel.test.infra.artemis.services.ArtemisContainer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.messaginghub.pooled.jms.JmsPoolConnectionFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.activemq.ActiveMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-/** End-to-end test of {@link CustomerRoutes} against a real ActiveMQ broker. */
+import com.aver.camel.domain.Customer;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import jakarta.jms.ConnectionFactory;
+
+/**
+ * End-to-end test of {@link CustomerRoutes} against a real ActiveMQ Artemis broker.
+ * The broker is the container from {@code camel-test-infra-artemis}, run by Testcontainers.
+ */
 @Testcontainers
 @SpringBootTest
 class CustomerRoutesIT {
 
 	@Container
-	static final ActiveMQContainer BROKER = new ActiveMQContainer("apache/activemq-classic:6.1.2");
+	static final ArtemisContainer BROKER = new ArtemisContainer();
 
-	// Created eagerly: the Spring context may load before JUnit injects @TempDir fields.
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
+	// Created eagerly: the Spring context may load before JUnit injects @TempDir fields.
 	static final Path OUTPUT_DIR = createTempDir();
 
 	@DynamicPropertySource
 	static void properties(DynamicPropertyRegistry registry) {
-		registry.add("app.broker.url", BROKER::getBrokerUrl);
-		registry.add("app.broker.username", BROKER::getUser);
-		registry.add("app.broker.password", BROKER::getPassword);
+		registry.add("spring.artemis.broker-url", BROKER::defaultEndpoint);
+		registry.add("spring.artemis.user", BROKER::username);
+		registry.add("spring.artemis.password", BROKER::password);
 		registry.add("app.output-dir", () -> OUTPUT_DIR.toString());
+		registry.add("app.redelivery-delay-ms", () -> "10");
 	}
 
 	@Autowired
@@ -52,6 +57,12 @@ class CustomerRoutesIT {
 
 	@Autowired
 	ProducerTemplate producer;
+
+	@Autowired
+	ConsumerTemplate consumer;
+
+	@Autowired
+	ConnectionFactory connectionFactory;
 
 	@BeforeEach
 	void waitForRoute() {
@@ -61,24 +72,68 @@ class CustomerRoutesIT {
 	}
 
 	@Test
+	void usesPooledConnectionFactory() {
+		assertThat(connectionFactory).isInstanceOf(JmsPoolConnectionFactory.class);
+	}
+
+	@Test
 	void preferredCustomerIsWrittenToPreferredFolder() throws Exception {
 		String json = toJson("1", "Ann", "P");
-		publishUntilFileAppears(json, OUTPUT_DIR.resolve("preferred"));
-		assertThat(contentsIn(OUTPUT_DIR.resolve("regular"))).doesNotContain(json);
+		producer.sendBody("jms:queue:customer", json);
+
+		assertFileContent(OUTPUT_DIR.resolve("preferred/1.json"), json);
+		assertThat(OUTPUT_DIR.resolve("regular/1.json")).doesNotExist();
 	}
 
 	@Test
 	void regularCustomerIsWrittenToRegularFolder() throws Exception {
 		String json = toJson("2", "Bob", "R");
-		publishUntilFileAppears(json, OUTPUT_DIR.resolve("regular"));
-		assertThat(contentsIn(OUTPUT_DIR.resolve("preferred"))).doesNotContain(json);
+		producer.sendBody("jms:queue:customer", json);
+
+		assertFileContent(OUTPUT_DIR.resolve("regular/2.json"), json);
+		assertThat(OUTPUT_DIR.resolve("preferred/2.json")).doesNotExist();
 	}
 
-	/**
-	 * Topic subscriptions are non-durable, so a message sent before the consumer has
-	 * subscribed is lost. Re-send until a file shows up in the expected folder.
-	 */
-	private String toJson(String id, String name, String type) throws Exception {
+	@Test
+	void messageSentWhileRouteIsStoppedIsNotLost() throws Exception {
+		camelContext.getRouteController().stopRoute(CustomerRoutes.ROUTE_ID);
+		String json = toJson("3", "Cy", "P");
+		producer.sendBody("jms:queue:customer", json);
+		assertThat(OUTPUT_DIR.resolve("preferred/3.json")).doesNotExist();
+
+		camelContext.getRouteController().startRoute(CustomerRoutes.ROUTE_ID);
+
+		assertFileContent(OUTPUT_DIR.resolve("preferred/3.json"), json);
+	}
+
+	@Test
+	void malformedMessageIsDeadLettered() {
+		String bad = "{not json";
+		producer.sendBody("jms:queue:customer", bad);
+
+		String dead = consumer.receiveBody("jms:queue:customer.dlq", 20_000, String.class);
+
+		assertThat(dead).isEqualTo(bad);
+	}
+
+	@Test
+	void customerWithoutIdIsDeadLettered() throws Exception {
+		String json = toJson(null, "NoId", "P");
+		producer.sendBody("jms:queue:customer", json);
+
+		String dead = consumer.receiveBody("jms:queue:customer.dlq", 20_000, String.class);
+
+		assertThat(dead).isEqualTo(json);
+	}
+
+	private static void assertFileContent(Path file, String expected) {
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+			assertThat(file).exists();
+			assertThat(Files.readString(file)).isEqualTo(expected);
+		});
+	}
+
+	private static String toJson(String id, String name, String type) throws Exception {
 		Customer customer = new Customer();
 		customer.setId(id);
 		customer.setName(name);
@@ -86,36 +141,10 @@ class CustomerRoutesIT {
 		return MAPPER.writeValueAsString(customer);
 	}
 
-	private void publishUntilFileAppears(String json, Path folder) {
-		await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(500)).untilAsserted(() -> {
-			if (!contentsIn(folder).contains(json)) {
-				producer.sendBody("activemq:topic:customer", json);
-			}
-			assertThat(contentsIn(folder)).contains(json);
-		});
-	}
-
-	private static List<String> contentsIn(Path folder) throws IOException {
-		List<String> contents = new ArrayList<>();
-		for (Path file : filesIn(folder)) {
-			contents.add(Files.readString(file));
-		}
-		return contents;
-	}
-
-	private static List<Path> filesIn(Path folder) throws IOException {
-		if (!Files.isDirectory(folder)) {
-			return List.of();
-		}
-		try (Stream<Path> files = Files.list(folder)) {
-			return files.filter(Files::isRegularFile).toList();
-		}
-	}
-
 	private static Path createTempDir() {
 		try {
 			return Files.createTempDirectory("camel-it-");
-		} catch (IOException e) {
+		} catch (java.io.IOException e) {
 			throw new IllegalStateException(e);
 		}
 	}

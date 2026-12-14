@@ -1,13 +1,14 @@
 # apache-camel-sample
 
-A small Apache Camel route on Spring Boot. It listens on an ActiveMQ topic for customer JSON messages and writes each one to a file folder. Customers whose top-level `type` field is `"P"` go to `preferred/`. All others go to `regular/`.
+A small Apache Camel route on Spring Boot. It reads customer JSON messages from an ActiveMQ Artemis queue, parses each into a `Customer`, and writes it to `<id>.json` in a file folder. Customers whose `type` is `"P"` go to `preferred/`. All others go to `regular/`. Messages that are not valid customers go to a dead-letter queue.
 
 ```
-ActiveMQ topic "customer" --> content-based router --> <output-dir>/preferred/<file>
-                                                   \-> <output-dir>/regular/<file>
+queue "customer" --> parse JSON --> validate id --> content-based router --> <output-dir>/preferred/<id>.json
+                        |                |                              \-> <output-dir>/regular/<id>.json
+                        +----------------+--> queue "customer.dlq"  (bad JSON, missing id, or repeated failures)
 ```
 
-Stack: Java 25, Spring Boot 4.2.0, Camel 4.24.0 (camel-spring-boot, camel-activemq, camel-jackson, camel-jsonpath).
+Stack: Java 25, Spring Boot 4.2.0, Camel 4.24.0 (camel-spring-boot, camel-jms, camel-jackson, camel-jsonpath), ActiveMQ Artemis with a pooled connection factory (`pooled-jms`), Spring Boot Actuator.
 
 ## Getting started
 
@@ -35,41 +36,41 @@ cd apache-camel-sample
 mvn verify
 ```
 
-The first run downloads dependencies and the ActiveMQ Docker image, so it takes a few minutes. When it works you see `Tests run: 10` (unit) and `Tests run: 2` (integration), each with `Failures: 0, Errors: 0`, followed by `BUILD SUCCESS`.
+The first run downloads dependencies and the Artemis test image (`quay.io/artemiscloud/activemq-artemis-broker`), so it takes a few minutes. When it works you see `Tests run: 12` (unit) and `Tests run: 6` (integration), each with `Failures: 0, Errors: 0`, followed by `BUILD SUCCESS`.
 
 ### 3. Run the app
 
-Use two terminals. In the first, start a broker:
+Use two terminals. In the first, start an Artemis broker (the image's default login is `artemis` / `artemis`):
 
 ```sh
-docker run --rm --name camel-sample-broker -p 61616:61616 -p 8161:8161 apache/activemq-classic
+docker run --rm --name camel-sample-broker -p 61616:61616 -p 8161:8161 apache/activemq-artemis:latest
 ```
 
-In the second, start the app:
+In the second, start the app with those credentials:
 
 ```sh
-mvn spring-boot:run
+APP_BROKER_USER=artemis APP_BROKER_PASSWORD=artemis mvn spring-boot:run
 ```
 
-It is ready when the log shows `Started customer-router (activemq://topic:customer)`. Messages go to `./data/cameloutput/{preferred,regular}` by default.
+It is ready when the log shows `Started customer-router (jms://queue:customer)`, or when `curl -s localhost:8080/actuator/health` reports `"status":"UP"`. Messages go to `./data/cameloutput/{preferred,regular}` by default.
 
 ### 4. Send a message
 
-Keep the app running, because topic messages are not kept for subscribers that are not connected. Publish from the command line, using the broker's default `admin` / `admin` login:
+Publish with the broker's own CLI:
 
 ```sh
-curl -u admin:admin -X POST -H "Content-Type: application/json" \
-  -d '{"id":"1","name":"Ann Lee","type":"P"}' \
-  "http://localhost:8161/api/message/customer?type=topic"
+docker exec camel-sample-broker /var/lib/artemis-instance/bin/artemis producer \
+  --user artemis --password artemis --destination queue://customer --message-count 1 \
+  --message '{"id":"1","name":"Ann Lee","type":"P"}'
 ```
 
-Then look in the output folders. A `P` message appears under `data/cameloutput/preferred/` and any other under `data/cameloutput/regular/`. Files are named after the JMS message id, with no extension.
+Then look in the output folders. A `P` message appears as `data/cameloutput/preferred/1.json` and any other as `data/cameloutput/regular/<id>.json`.
 
 ```sh
 find data/cameloutput -type f
 ```
 
-You can also send from the ActiveMQ console at http://localhost:8161/admin (see [Sample message](#sample-message)).
+Because `customer` is a queue, a message sent while the app is down is delivered when it starts again. To see a rejected message, send `{not json` the same way and check the `customer.dlq` queue in the broker console at http://localhost:8161/console (login `artemis` / `artemis`).
 
 ### 5. Stop
 
@@ -81,11 +82,15 @@ Set in `src/main/resources/application.properties`. Each can be overridden with 
 
 | Property | Env var | Default |
 |---|---|---|
-| `app.broker.url` | `APP_BROKER_URL` | `tcp://localhost:61616` |
-| `app.broker.username` | `APP_BROKER_USER` | empty |
-| `app.broker.password` | `APP_BROKER_PASSWORD` | empty |
+| `spring.artemis.broker-url` | `APP_BROKER_URL` | `tcp://localhost:61616` |
+| `spring.artemis.user` | `APP_BROKER_USER` | empty |
+| `spring.artemis.password` | `APP_BROKER_PASSWORD` | empty |
+| `spring.artemis.pool.max-connections` | `APP_BROKER_POOL_SIZE` | `5` |
 | `app.output-dir` | `APP_OUTPUT_DIR` | `./data/cameloutput` |
-| `app.customer-topic` | (none) | `customer` |
+| `app.customer-queue` | (none) | `customer` |
+| `app.dead-letter-endpoint` | (none) | `jms:queue:customer.dlq` |
+| `app.max-redeliveries` | (none) | `3` |
+| `app.redelivery-delay-ms` | (none) | `1000` |
 
 Example: `APP_OUTPUT_DIR=/tmp/out mvn spring-boot:run`
 
@@ -103,13 +108,7 @@ Example: `APP_OUTPUT_DIR=/tmp/out mvn spring-boot:run`
 }
 ```
 
-To publish one from the console instead of `curl`:
-
-1. Keep the app running.
-2. Open the ActiveMQ console at http://localhost:8161/admin (default login `admin` / `admin`).
-3. Go to Topics, choose `customer` (or create it), then use "Send To" and paste the JSON as the message body.
-
-A message whose top-level `type` is `"P"` is written to `data/cameloutput/preferred/`. Any other message is written to `data/cameloutput/regular/`.
+The route needs a non-empty `id` (it names the output file). Other fields are optional, and unknown fields are ignored. A `type` nested inside another object is not the top-level `type`, so that message goes to `regular/`.
 
 ## Tests
 
@@ -118,7 +117,9 @@ mvn test      # unit tests (*Test.java), no Docker needed
 mvn verify    # also runs integration tests (*IT.java) via Failsafe; needs Docker
 ```
 
-The integration tests (`CustomerRoutesIT`) start an ActiveMQ container with Testcontainers. They publish customer messages and assert which output folder each one lands in.
+The unit tests replace the broker and file endpoints with mocks. They cover routing, file naming, and both dead-letter cases.
+
+The integration tests (`CustomerRoutesIT`) start a real Artemis broker with the `ArtemisContainer` from `camel-test-infra-artemis`, run by Testcontainers. They check routing and file contents, that a message sent while the route is stopped is still delivered, that bad messages reach `customer.dlq`, and that the connection factory is pooled.
 
 ## Layout
 
@@ -127,7 +128,7 @@ pom.xml
 src/main/java/com/aver/camel/Application.java          Spring Boot entry point
 src/main/java/com/aver/camel/route/CustomerRoutes.java the Camel route
 src/main/java/com/aver/camel/domain/                    Customer, Rebate (Jackson model)
-src/main/resources/application.properties              configuration
+src/main/resources/application.properties              configuration (broker, queues, output dir)
 src/test/java/com/aver/camel/                           unit tests and route/CustomerRoutesIT.java
 ```
 
@@ -136,12 +137,18 @@ src/test/java/com/aver/camel/                           unit tests and route/Cus
 The original used Camel 2.11, Spring 3.2, Java 7, Spring XML config (`camel-server.xml`), a hand-written `main` class, and hard-coded paths (`/Users/mathew/temp/cameloutput`). It is now:
 
 - Spring Boot 4.2.0 and Camel 4.24.0 on Java 25, with the Spring XML replaced by annotations and `application.properties`.
-- Configurable broker URL, credentials, topic and output directory, with no hard-coded paths.
-- Messages moved from XML (JAXB) to JSON (Jackson); routing uses JSONPath instead of XPath.
-- The XStream annotations and the Spring `@Component` on the domain classes were removed.
-- The `jms:` endpoint prefix became `activemq:`.
-- Added unit tests and Testcontainers-based integration tests.
+- Configurable broker, credentials, queue names and output directory, with no hard-coded paths.
+- Messages moved from XML (JAXB) to JSON (Jackson). The route unmarshals each message into `Customer`, and routes on the object with `simple("${body.preferred}")`.
+- A durable queue replaced the non-durable topic, so messages are not lost while the app is down.
+- Error handling: bad messages go straight to a dead-letter queue, and transient failures are retried before they are dead-lettered.
+- Output files are named `<id>.json` instead of the JMS message id.
+- ActiveMQ Classic was replaced by ActiveMQ Artemis with a pooled connection factory, and Actuator exposes health at `/actuator/health`.
+- Tests: unit tests plus Testcontainers integration tests using `camel-test-infra-artemis`.
+
+### Why Artemis
+
+`camel-test-infra-activemq` is only published up to Camel 3.22, so it cannot be used with Camel 4. The only Camel 4 messaging broker test infra for ActiveMQ is `camel-test-infra-artemis`, so the project moved to Artemis, which is the Apache successor to ActiveMQ Classic.
 
 ### Routing bug fix
 
-The old route used the XPath `/customer[type='P']`. That looks for a child element named `type`, but `type` was an XML attribute, so it never matched and every message went to `regular`. With the move to JSON the route uses the JSONPath `$[?(@.type == 'P')]`, which matches the top-level `type` field. A `type` nested inside another object does not match.
+The old route used the XPath `/customer[type='P']`. That looks for a child element named `type`, but `type` was an XML attribute, so it never matched and every message went to `regular`. The route now reads `type` from the parsed `Customer`, so preferred customers are routed correctly.

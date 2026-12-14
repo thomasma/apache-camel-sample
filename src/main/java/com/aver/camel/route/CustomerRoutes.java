@@ -1,5 +1,6 @@
 package com.aver.camel.route;
 
+import org.apache.camel.Exchange;
 import org.apache.camel.builder.RouteBuilder;
 import org.springframework.stereotype.Component;
 
@@ -26,7 +27,9 @@ import com.aver.camel.domain.Customer;
 public class CustomerRoutes extends RouteBuilder {
 	public static final String ROUTE_ID = "customer-router";
 
-	private static final String ORIGINAL = "originalMessage";
+	/** Exchange variables (Camel 4.4+): route-internal values that do not leak into headers. */
+	private static final String ORIGINAL = "original";
+	private static final String PREFERRED = "preferred";
 
 	private final AppProperties props;
 
@@ -41,14 +44,14 @@ public class CustomerRoutes extends RouteBuilder {
 			.routeId(ROUTE_ID)
 			.routeConfigurationId(CustomerRouteConfiguration.ID)
 			.convertBodyTo(String.class)
-			.setProperty(ORIGINAL, body())
+			.setVariable(ORIGINAL, body())
 			.unmarshal().json(Customer.class)
 			.to("bean-validator:customer")
-			.setHeader("CamelFileName", simple("${body.id}.json"))
-			.setHeader("preferred", simple("${body.preferred}"))
-			.setBody(exchangeProperty(ORIGINAL))
+			.setHeader(Exchange.FILE_NAME, simple("${body.id}.json"))
+			.setVariable(PREFERRED, simple("${body.preferred}"))
+			.setBody(variable(ORIGINAL))
 			.choice()
-				.when(simple("${header.preferred} == true"))
+				.when(variable(PREFERRED).isEqualTo(true))
 					.to("file:" + props.outputDir() + "/preferred?tempPrefix=.")
 				.otherwise()
 					.to("file:" + props.outputDir() + "/regular?tempPrefix=.")

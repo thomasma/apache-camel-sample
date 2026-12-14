@@ -47,4 +47,5 @@ Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer JSON from an 
 - Dead-lettered messages count as succeeded exchanges in Camel metrics (they are handled). Use the DLQ depth on the broker to track rejections.
 - Maven enforces Java 25+ and Maven 3.9+.
 - Not applied on purpose: `@MockEndpoints` instead of `AdviceWith` (`AdviceWith` is still needed to replace the consumer), `@ServiceConnection` (does not fit the test-infra container), and an AOT cache (only worth it if startup time matters).
+- Route-internal values (the original message, the preferred flag) are exchange variables (`setVariable` / `variable(...)`, Camel 4.4+), not properties or headers. Only values the file endpoint needs, such as `Exchange.FILE_NAME`, are headers.
 - Do not reintroduce the removed legacy files (`camel-server.xml`, `RunSample`, `BrokerConfig`, XStream/JAXB annotations).

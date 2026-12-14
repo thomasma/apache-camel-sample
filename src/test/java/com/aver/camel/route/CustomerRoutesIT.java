@@ -24,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.aver.camel.domain.Customers;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import jakarta.jms.ConnectionFactory;
 
@@ -92,6 +93,34 @@ class CustomerRoutesIT {
 
 		assertFileContent(OUTPUT_DIR.resolve("regular/2.json"), json);
 		assertThat(OUTPUT_DIR.resolve("preferred/2.json")).doesNotExist();
+	}
+
+	@Test
+	void fileIsTheOriginalPayloadAndNoTempFileRemains() throws Exception {
+		ObjectNode node = MAPPER.createObjectNode().put("id", "20").put("type", "P").put("surprise", "keep me");
+		String json = MAPPER.writeValueAsString(node);
+		producer.sendBody("jms:queue:customer", json);
+
+		assertFileContent(OUTPUT_DIR.resolve("preferred/20.json"), json);
+		try (var files = Files.list(OUTPUT_DIR.resolve("preferred"))) {
+			assertThat(files.map(f -> f.getFileName().toString()))
+				.noneMatch(name -> name.startsWith("."));
+		}
+	}
+
+	@Test
+	void failedWriteIsRetriedThenDeadLettered() throws Exception {
+		// A non-empty directory where the file should go makes every write attempt fail.
+		Path blocker = OUTPUT_DIR.resolve("preferred/30.json");
+		Files.createDirectories(blocker);
+		Files.writeString(blocker.resolve("keep"), "x");
+		String json = toJson("30", "Blocked", "P");
+		producer.sendBody("jms:queue:customer", json);
+
+		String dead = consumer.receiveBody("jms:queue:customer.dlq", 30_000, String.class);
+
+		assertThat(dead).isEqualTo(json);
+		assertThat(blocker).isDirectory();
 	}
 
 	@Test

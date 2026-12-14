@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer JSON from an ActiveMQ Artemis queue, parses it into `Customer`, and writes `<id>.json` to `preferred/` or `regular/`. Bad messages go to a dead-letter queue. See `README.md` for details.
+Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer JSON from an ActiveMQ Artemis queue, parses it into `Customer` only to validate and route, and writes the original message as `<id>.json` to `preferred/` or `regular/`. Bad messages go to a dead-letter queue. See `README.md` for details.
 
 ## Commands
 
@@ -33,6 +33,8 @@ Spring Boot 4.2.0 + Camel 4.24.0 + Java 25. A route reads customer JSON from an 
 - `spring-boot-starter-webmvc` is needed for more than health checks. Without a web server the app exits right after startup, because nothing keeps the JVM alive. The tests do not catch this, so run the app for real after dependency changes.
 - Unit tests redirect the dead-letter endpoint with `app.dead-letter-endpoint=mock:dlq`. `AdviceWith` does not intercept endpoints used by `onException` or the error handler.
 - Bad data (`JsonProcessingException`, `ValidationException`) is dead-lettered with no retries. Other failures are retried `app.max-redeliveries` times first.
-- Output files are named `<id>.json`, so a customer without an `id` is rejected, and a second message with the same `id` overwrites the first.
+- Output files are named `<id>.json`. The id must match `CustomerRoutes.ID_PATTERN` (it is a file name), and a second message with the same `id` overwrites the first. The file holds the original message, not the re-serialized `Customer`, so do not put a `marshal()` back before the file endpoint.
+- The JMS consumer uses `transacted=true` and the file endpoints use `tempPrefix=.`. Keep both: the first avoids losing a message that was received but not handled, the second avoids partial files.
+- Actuator runs on its own port (`management.server.port`, default 8081) and shows no details unless authorized. The main web port (8080) exists only to keep the JVM alive.
 - `data/` and a stray `Users/` directory are Camel file output and are git-ignored. Do not commit them.
 - Do not reintroduce the removed legacy files (`camel-server.xml`, `RunSample`, `BrokerConfig`, XStream/JAXB annotations).

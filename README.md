@@ -1,9 +1,9 @@
 # apache-camel-sample
 
-A small Apache Camel route on Spring Boot. It reads customer JSON messages from an ActiveMQ Artemis queue, parses each into a `Customer`, and writes it to `<id>.json` in a file folder. Customers whose `type` is `"P"` go to `preferred/`. All others go to `regular/`. Messages that are not valid customers go to a dead-letter queue.
+A small Apache Camel route on Spring Boot. It reads customer JSON messages from an ActiveMQ Artemis queue and writes each one, unchanged, to `<id>.json` in a file folder. The JSON is parsed into a `Customer` only to validate it and to choose the folder. Customers whose `type` is `"P"` go to `preferred/`. All others go to `regular/`. Messages that are not valid customers go to a dead-letter queue.
 
 ```
-queue "customer" --> parse JSON --> validate id --> content-based router --> <output-dir>/preferred/<id>.json
+queue "customer" --> parse JSON --> validate id --> content-based router --> <output-dir>/preferred/<id>.json (original message)
                         |                |                              \-> <output-dir>/regular/<id>.json
                         +----------------+--> queue "customer.dlq"  (bad JSON, missing id, or repeated failures)
 ```
@@ -36,7 +36,7 @@ cd apache-camel-sample
 mvn verify
 ```
 
-The first run downloads dependencies and the Artemis test image (`quay.io/artemiscloud/activemq-artemis-broker`), so it takes a few minutes. When it works you see `Tests run: 15` (unit) and `Tests run: 6` (integration), each with `Failures: 0, Errors: 0`, followed by `BUILD SUCCESS`.
+The first run downloads dependencies and the Artemis test image (`quay.io/artemiscloud/activemq-artemis-broker`), so it takes a few minutes. When it works you see `Tests run: 29` (unit) and `Tests run: 8` (integration), each with `Failures: 0, Errors: 0`, followed by `BUILD SUCCESS`.
 
 ### 3. Run the app
 
@@ -52,7 +52,7 @@ In the second, start the app with those credentials:
 APP_BROKER_USER=artemis APP_BROKER_PASSWORD=artemis mvn spring-boot:run
 ```
 
-It is ready when the log shows `Started customer-router (jms://queue:customer)`, or when `curl -s localhost:8080/actuator/health` reports `"status":"UP"`. Messages go to `./data/cameloutput/{preferred,regular}` by default.
+It is ready when the log shows `Started customer-router (jms://queue:customer)`, or when `curl -s localhost:8081/actuator/health` reports `"status":"UP"`. Messages go to `./data/cameloutput/{preferred,regular}` by default.
 
 ### 4. Send a message
 
@@ -87,6 +87,7 @@ Set in `src/main/resources/application.properties`. Each can be overridden with 
 | `spring.artemis.password` | `APP_BROKER_PASSWORD` | empty |
 | `spring.artemis.pool.max-connections` | `APP_BROKER_POOL_SIZE` | `5` |
 | `app.output-dir` | `APP_OUTPUT_DIR` | `./data/cameloutput` |
+| `management.server.port` | `APP_MANAGEMENT_PORT` | `8081` |
 | `app.customer-queue` | (none) | `customer` |
 | `app.dead-letter-endpoint` | (none) | `jms:queue:customer.dlq` |
 | `app.max-redeliveries` | (none) | `3` |
@@ -108,7 +109,7 @@ Example: `APP_OUTPUT_DIR=/tmp/out mvn spring-boot:run`
 }
 ```
 
-The route needs a non-empty `id` (it names the output file). Other fields are optional, and unknown fields are ignored. A `type` nested inside another object is not the top-level `type`, so that message goes to `regular/`.
+The `id` names the output file, so it must match `^[A-Za-z0-9_-]{1,64}$`. Anything else, such as `a/b`, `../x`, an empty or very long id, or a missing id, is dead-lettered. Other fields are optional, and unknown fields are ignored for routing but kept in the output file. A `type` nested inside another object is not the top-level `type`, so that message goes to `regular/`.
 
 ## Tests
 
@@ -119,7 +120,7 @@ mvn verify    # also runs integration tests (*IT.java) via Failsafe; needs Docke
 
 The unit tests replace the broker and file endpoints with mocks. They cover routing, file naming, and both dead-letter cases.
 
-The integration tests (`CustomerRoutesIT`) start a real Artemis broker with the `ArtemisContainer` from `camel-test-infra-artemis`, run by Testcontainers. They check routing and file contents, that a message sent while the route is stopped is still delivered, that bad messages reach `customer.dlq`, and that the connection factory is pooled.
+The integration tests (`CustomerRoutesIT`) start a real Artemis broker with the `ArtemisContainer` from `camel-test-infra-artemis`, run by Testcontainers. They check routing and file contents, that the file is the original payload with no temp file left, that a message sent while the route is stopped is still delivered, that bad messages reach `customer.dlq`, that a failing file write is retried and then dead-lettered, and that the connection factory is pooled.
 
 ## Layout
 
@@ -140,9 +141,10 @@ The original used Camel 2.11, Spring 3.2, Java 7, Spring XML config (`camel-serv
 - Configurable broker, credentials, queue names and output directory, with no hard-coded paths.
 - Messages moved from XML (JAXB) to JSON (Jackson), and `Customer` and `Rebate` are immutable Java records. The route unmarshals each message into `Customer`, and routes on the object with `simple("${body.preferred}")`.
 - A durable queue replaced the non-durable topic, so messages are not lost while the app is down.
-- Error handling: bad messages go straight to a dead-letter queue, and transient failures are retried before they are dead-lettered.
-- Output files are named `<id>.json` instead of the JMS message id.
-- ActiveMQ Classic was replaced by ActiveMQ Artemis with a pooled connection factory, and Actuator exposes health at `/actuator/health`.
+- Error handling: bad messages go straight to a dead-letter queue, and transient failures are retried before they are dead-lettered. The JMS consumer is transacted, so a message is not lost if the app dies mid-processing.
+- The output file is the original message, not a re-serialized copy, and it is written under a temporary dot-name and then renamed, so readers never see a partial file.
+- Output files are named `<id>.json` instead of the JMS message id, and the id is validated first.
+- ActiveMQ Classic was replaced by ActiveMQ Artemis with a pooled connection factory, and Actuator serves health status at `http://localhost:8081/actuator/health` (a separate management port, with no details unless authorized).
 - Tests: unit tests plus Testcontainers integration tests using `camel-test-infra-artemis`.
 
 ### Why Artemis

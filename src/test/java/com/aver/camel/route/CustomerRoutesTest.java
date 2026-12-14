@@ -9,6 +9,8 @@ import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
 import org.apache.camel.test.spring.junit5.UseAdviceWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
@@ -127,5 +129,30 @@ class CustomerRoutesTest {
 		String json = toJson(customer(null, "P"));
 		deadLetter.expectedBodiesReceived(json);
 		send(json, 0, 0, 1);
+	}
+
+	@Test
+	void originalPayloadIsWrittenUnchanged() throws Exception {
+		ObjectNode node = mapper.createObjectNode().put("id", "10").put("type", "P").put("surprise", "keep me");
+		node.putArray("tags").add("a");
+		String json = toJson(node);
+		preferred.expectedBodiesReceived(json);
+		send(json, 1, 0, 0);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "a/b", "../x", "..", " ", "", "a b", "x.json", "<script>",
+			"0123456789012345678901234567890123456789012345678901234567890123456789" })
+	void unsafeIdIsDeadLettered(String id) throws Exception {
+		String json = toJson(mapper.createObjectNode().put("id", id).put("type", "P"));
+		deadLetter.expectedBodiesReceived(json);
+		send(json, 0, 0, 1);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "1", "abc", "A_b-9", "0123456789012345678901234567890123456789012345678901234567890123" })
+	void safeIdIsAccepted(String id) throws Exception {
+		regular.expectedHeaderReceived("CamelFileName", id + ".json");
+		send(toJson(customer(id, "R")), 0, 1, 0);
 	}
 }
